@@ -151,6 +151,7 @@ class LedgerPipeline:
         self._accepted_count = 0
         self._error_count = 0
         self._rejected_full_count = 0
+        self._is_shutdown = False
 
         self._writer = BatchTransactionWriter(
             db_path=self._db_path,
@@ -168,6 +169,7 @@ class LedgerPipeline:
         self._active_schedulers: list[RecurringPaymentScheduler] = []
 
     def start(self) -> None:
+        self._is_shutdown = False
         self._writer.start()
         for proc in self._processors:
             if not proc.is_alive():
@@ -228,18 +230,23 @@ class LedgerPipeline:
 
     def shutdown(self) -> None:
         with self._lock:
+            if self._is_shutdown:
+                return
+            self._is_shutdown = True
             schedulers = list(self._active_schedulers)
             self._active_schedulers.clear()
 
         for sched in schedulers:
             sched.join(timeout=3.0)
 
-        for _ in self._processors:
+        alive_processors = [p for p in self._processors if p.is_alive()]
+        for _ in alive_processors:
             self._inbox.put(_STOP)
 
-        self._inbox.join()
-        for proc in self._processors:
-            proc.join(timeout=3.0)
+        if alive_processors:
+            self._inbox.join()
+            for proc in alive_processors:
+                proc.join(timeout=3.0)
 
         self._writer.stop()
 
