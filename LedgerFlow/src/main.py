@@ -1,5 +1,8 @@
 import sqlite3
+import time
 
+from database import DEFAULT_DB_PATH
+from pipeline import LedgerPipeline
 from services import (
     add_expense,
     add_income,
@@ -18,14 +21,20 @@ WORKER = BudgetMonitorWorker(
     initial_balance=MANAGER.calculate_total_balance(),
     low_balance_threshold=500.0,
 )
+PIPELINE = LedgerPipeline(
+    db_path=DEFAULT_DB_PATH,
+    max_queue_size=10,
+    processors=1,
+    batch_size=3,
+    flush_every=0.2,
+)
 
 
 def display_pending_alerts() -> None:
-    """Pobiera i wyświetla powiadomienia z wątku tła przed znakiem zachęty."""
-    alerts = WORKER.drain_alerts()
+    alerts = WORKER.drain_alerts() + PIPELINE.drain_alerts()
     if alerts:
         print("\n" + "!" * 56)
-        print(" POWIADOMIENIA Z MONITORA W TLE:")
+        print(" POWIADOMIENIA Z WĄTKÓW W TLE:")
         for alert in alerts:
             print(f"  >> {alert}")
         print("!" * 56)
@@ -45,6 +54,7 @@ def handle_menu_choice(choice: str) -> bool:
             try:
                 add_expense(MANAGER, category, amount, fee)
                 WORKER.update_balance(MANAGER.calculate_total_balance())
+                PIPELINE.refresh_balances()
             except (ValueError, TypeError) as e:
                 print(f"\n[BŁĄD BIZNESOWY] {e}")
             return True
@@ -57,6 +67,7 @@ def handle_menu_choice(choice: str) -> bool:
             try:
                 add_income(MANAGER, category, amount, source, tax)
                 WORKER.update_balance(MANAGER.calculate_total_balance())
+                PIPELINE.refresh_balances()
             except (ValueError, TypeError) as e:
                 print(f"\n[BŁĄD BIZNESOWY] {e}")
             return True
@@ -100,6 +111,7 @@ def handle_menu_choice(choice: str) -> bool:
                 try:
                     MANAGER = perform_transfer_and_reload(from_id, to_id, amount)
                     WORKER.update_balance(MANAGER.calculate_total_balance())
+                    PIPELINE.refresh_balances()
                 except (ValueError, sqlite3.IntegrityError) as e:
                     print(f"\n[ROLLBACK TRANSAKCJI] Przelew odrzucony: {e}")
             return True
@@ -123,17 +135,67 @@ def handle_menu_choice(choice: str) -> bool:
                 except ValueError as e:
                     print(f"[BŁĄD] {e}")
             return True
-        case "9" | "q" | "exit":
-            print("Zamykanie programu i zatrzymywanie wątku w tle...")
+        case "9":
+            print("\n--- POTOK PŁATNOŚCI CYKLICZNYCH ---")
+            print("1. Uruchom 2 harmonogramy producentów")
+            print("2. Wyślij pojedyncze zlecenie płatności do kolejki potoku")
+            print("3. Podgląd statystyk i bilansu potoku")
+            sub = input("Wybierz [1-3]: ").strip()
+            if sub == "1":
+                PIPELINE.refresh_balances()
+                schedules = {
+                    "Media": [
+                        {"account_id": 1, "category": "Prąd", "amount_pln": 120.0},
+                        {"account_id": 1, "category": "Internet", "amount_pln": 65.0},
+                    ],
+                    "Subskrypcje": [
+                        {"account_id": 1, "category": "Muzyka", "amount_pln": 25.0},
+                        {"account_id": 1, "category": "Chmura", "amount_pln": 15.0},
+                    ],
+                }
+                schedulers = PIPELINE.start_schedulers(schedules)
+                for s in schedulers:
+                    s.join(timeout=3.0)
+                time.sleep(0.35)
+                MANAGER = load_manager()
+                WORKER.update_balance(MANAGER.calculate_total_balance())
+                stats = PIPELINE.get_stats()
+                print(
+                    f"Zakończono pakiet: wyprodukowano={stats['produced_count']}, "
+                    f"zapisano w SQLite={stats['saved_count']}, błędy={stats['error_count']}."
+                )
+            elif sub == "2":
+                PIPELINE.refresh_balances()
+                acc_id = get_int_input("ID konta [np. 1]: ", min_val=1)
+                cat = get_non_empty_string("Kategoria płatności: ")
+                amt = float(get_non_empty_string("Kwota PLN: "))
+                ok = PIPELINE.submit_payment({"account_id": acc_id, "category": cat, "amount_pln": amt}, timeout=0.5)
+                if not ok:
+                    print("[OSTRZEŻENIE] Kolejka potoku jest pełna — odrzucono zlecenie.")
+                else:
+                    time.sleep(0.3)
+                    MANAGER = load_manager()
+                    WORKER.update_balance(MANAGER.calculate_total_balance())
+                    print("Przekazano zlecenie do potoku przetwarzania.")
+            elif sub == "3":
+                stats = PIPELINE.get_stats()
+                print(f"  Wyprodukowano zleceń : {stats['produced_count']}")
+                print(f"  Zaakceptowano        : {stats['accepted_count']}")
+                print(f"  Zapisano w SQLite    : {stats['saved_count']} (paczki: {stats['flush_count']})")
+                print(f"  Odrzucone błędy      : {stats['error_count']}")
+                print(f"  Procesor / Pisarz    : {stats['processors_alive']} / {stats['writer_alive']}")
+            return True
+        case "10" | "q" | "exit":
+            print("Zamykanie programu i opróżnianie potoku wątków...")
             return False
         case _:
-            print("Nieznana opcja. Wybierz 1-9.")
+            print("Nieznana opcja. Wybierz 1-10.")
             return True
 
 
 def print_menu() -> None:
     print("\n" + "=" * 56)
-    print(" ASYSTENT BUDŻETU DOMOWEGO (LEDGERFLOW THREADED)")
+    print(" ASYSTENT BUDŻETU DOMOWEGO (LEDGERFLOW PIPELINE)")
     print("=" * 56)
     print(f" Dostępne Saldo: {MANAGER.calculate_total_balance():.2f} PLN")
     print("-" * 56)
@@ -145,21 +207,24 @@ def print_menu() -> None:
     print("6. Raporty analityczne (JOIN / GROUP BY / HAVING)")
     print("7. Rachunki i Przelew między kontami (ACID)")
     print("8. Monitor budżetu i płatności cykliczne (Wątek tła)")
-    print("9. Wyjście z programu")
+    print("9. Potok płatności cyklicznych (Producent-Konsument)")
+    print("10. Wyjście z programu")
     print("-" * 56)
 
 
 def main() -> None:
     WORKER.start()
+    PIPELINE.start()
     try:
         running = True
         while running:
             display_pending_alerts()
             print_menu()
-            user_choice = input("Wybierz opcję [1-9]: ")
+            user_choice = input("Wybierz opcję [1-10]: ")
             running = handle_menu_choice(user_choice)
     finally:
         WORKER.stop(timeout=1.0)
+        PIPELINE.shutdown()
 
 
 if __name__ == "__main__":

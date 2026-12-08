@@ -34,22 +34,18 @@ class BudgetMonitorWorker:
         )
 
     def start(self) -> None:
-        """Uruchamia wątek monitorujący w tle."""
         if not self._thread.is_alive():
             self._thread.start()
 
     def stop(self, timeout: float = 1.0) -> None:
-        """Natychmiastowo wybudza pętlę tła i czeka na bezpieczne domknięcie wątku."""
         self._stop_event.set()
         if self._thread.is_alive():
             self._thread.join(timeout=timeout)
 
     def is_alive(self) -> bool:
-        """Zwraca informację, czy wątek roboczy jest aktualnie aktywny."""
         return self._thread.is_alive()
 
     def add_scheduled_payment(self, payment_id: str, title: str, amount_pln: float) -> None:
-        """Bezpiecznie rejestruje zaplanowaną płatność cykliczną do wykonania w tle."""
         if amount_pln <= 0.0:
             raise ValueError("Kwota płatności cyklicznej musi być większa od zera.")
         with self._lock:
@@ -62,12 +58,10 @@ class BudgetMonitorWorker:
             )
 
     def update_balance(self, new_balance: float) -> None:
-        """Aktualizuje bieżące saldo w pamięci monitora po operacjach w menu głównym."""
         with self._lock:
             self._current_balance = round(float(new_balance), 2)
 
     def get_status_snapshot(self) -> dict[str, Any]:
-        """Zwraca spójną migawkę stanu monitora pod ochroną threading.Lock."""
         with self._lock:
             return {
                 "current_balance": self._current_balance,
@@ -79,7 +73,6 @@ class BudgetMonitorWorker:
             }
 
     def drain_alerts(self) -> list[str]:
-        """Opróżnia kolejkę powiadomień bez blokowania wątku głównego CLI."""
         collected: list[str] = []
         while True:
             try:
@@ -89,20 +82,18 @@ class BudgetMonitorWorker:
         return collected
 
     def _run_loop(self) -> None:
-        """Główna pętla wątku tła reagująca natychmiast na stop_event."""
         while not self._stop_event.is_set():
             self._evaluate_budget_state()
             if self._stop_event.wait(timeout=self._interval):
                 break
 
     def _evaluate_budget_state(self) -> None:
-        """Sprawdza płatności cykliczne oraz próg salda wewnątrz sekcji krytycznej."""
         new_alerts: list[str] = []
 
         with self._lock:
             self._ticks_count += 1
 
-            # 1. Realizacja nieprzetworzonych jeszcze płatności cyklicznych (bez duplikatów)
+            # 1. Realizacja nieprzetworzonych jeszcze płatności cyklicznych
             for payment in self._scheduled_payments:
                 pid = payment["payment_id"]
                 if pid not in self._processed_payments:
@@ -114,7 +105,7 @@ class BudgetMonitorWorker:
                         f"Saldo monitora: {self._current_balance:.2f} PLN"
                     )
 
-            # 2. Kontrola progu budżetowego (flaga zapobiega zalewaniu kolejki przy każdym ticku)
+            # 2. Kontrola progu budżetowego
             if self._current_balance < self._low_balance_threshold:
                 if not self._low_balance_alerted:
                     self._low_balance_alerted = True
@@ -125,7 +116,6 @@ class BudgetMonitorWorker:
             else:
                 self._low_balance_alerted = False
 
-        # Odkładanie gotowych komunikatów do queue.Queue poza sekcją krytyczną Lock
         for msg in new_alerts:
             try:
                 self._alerts.put_nowait(msg)
