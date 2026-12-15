@@ -120,7 +120,7 @@ class TestLedgerPipeline(unittest.TestCase):
             self.assertEqual(repo.count_transactions(), 2)
         finally:
             conn.close()
-        print("3. Odporność wątku na brak pokrycia i nieznane konto (try/except + Lock) - OK")
+        print("3. Odporność wątku na brak pokrycia i nieznane konto - OK")
 
     def test_04_clean_shutdown_all_threads_stopped(self) -> None:
         self.pipeline = LedgerPipeline(db_path=self.db_path, max_queue_size=8, processors=2, batch_size=3)

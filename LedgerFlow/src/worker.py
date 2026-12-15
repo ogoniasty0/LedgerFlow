@@ -15,17 +15,14 @@ class BudgetMonitorWorker:
         self._current_balance: float = round(float(initial_balance), 2)
         self._low_balance_threshold: float = round(float(low_balance_threshold), 2)
 
-        # Struktury współdzielone chronione przez Lock
         self._lock = threading.Lock()
         self._scheduled_payments: list[dict[str, Any]] = []
         self._processed_payments: set[str] = set()
         self._low_balance_alerted: bool = False
         self._ticks_count: int = 0
 
-        # Bezpieczna wątkowo kolejka powiadomień FIFO
         self._alerts: queue.Queue[str] = queue.Queue(maxsize=100)
 
-        # Zdarzenie sygnalizujące łagodne i natychmiastowe zatrzymanie pętli
         self._stop_event = threading.Event()
         self._thread = threading.Thread(
             target=self._run_loop,
