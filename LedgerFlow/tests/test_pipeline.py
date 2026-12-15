@@ -69,7 +69,6 @@ class TestLedgerPipeline(unittest.TestCase):
         print("1. Potok 2 producentów, zapis paczkami SQLite i bilans N=N - OK")
 
     def test_02_bounded_queue_full_backpressure(self) -> None:
-        # Tworzymy potok z pojemnością kolejki maxsize=2 bez uruchamiania konsumenta, aby sprawdzić queue.Full
         self.pipeline = LedgerPipeline(db_path=self.db_path, max_queue_size=2)
         p = {"account_id": self.account_id, "category": "Test", "amount_pln": 10.0}
 
@@ -91,19 +90,15 @@ class TestLedgerPipeline(unittest.TestCase):
         )
         self.pipeline.start()
 
-        # 1. Poprawna płatność (zostaje 1700 PLN)
         self.assertTrue(self.pipeline.submit_payment(
             {"account_id": self.account_id, "category": "Czynsz", "amount_pln": 300.0, "tx_date": "2026-12-08"}
         ))
-        # 2. Płatność bez pokrycia (5000 PLN > 1700 PLN) -> ValueError, procesor nie ginie!
         self.assertTrue(self.pipeline.submit_payment(
             {"account_id": self.account_id, "category": "Luksus", "amount_pln": 5000.0, "tx_date": "2026-12-08"}
         ))
-        # 3. Nieznane konto (ID 9999) -> ValueError, procesor działa dalej!
         self.assertTrue(self.pipeline.submit_payment(
             {"account_id": 9999, "category": "Widmo", "amount_pln": 20.0, "tx_date": "2026-12-08"}
         ))
-        # 4. Kolejna poprawna płatność po dwóch błędach (zostaje 1600 PLN)
         self.assertTrue(self.pipeline.submit_payment(
             {"account_id": self.account_id, "category": "Prąd", "amount_pln": 100.0, "tx_date": "2026-12-08"}
         ))
@@ -125,7 +120,7 @@ class TestLedgerPipeline(unittest.TestCase):
             self.assertEqual(repo.count_transactions(), 2)
         finally:
             conn.close()
-        print("3. Odporność wątku na brak pokrycia i nieznane konto (try/except + Lock) - OK")
+        print("3. Odporność wątku na brak pokrycia i nieznane konto - OK")
 
     def test_04_clean_shutdown_all_threads_stopped(self) -> None:
         self.pipeline = LedgerPipeline(db_path=self.db_path, max_queue_size=8, processors=2, batch_size=3)

@@ -77,7 +77,7 @@ def handle_menu_choice(choice: str) -> bool:
             print(f"Wyeksportowano {count} wierszy do pliku exports/ledger_export.csv.")
             return True
         case "5":
-            print("\n--- WYSZUKIWANIE TRANSAKCJI (BEZPIECZNY FILTR SQL) ---")
+            print("\n--- WYSZUKIWANIE TRANSAKCJI ---")
             phrase = input("Fragment kategorii [Enter = wszystkie]: ")
             tx_type = input("Typ (PRZYCHOD / WYDATEK) [Enter = wszystkie]: ").strip() or None
             date_from = input("Data od (RRRR-MM-DD) [Enter = brak]: ").strip() or None
@@ -87,7 +87,7 @@ def handle_menu_choice(choice: str) -> bool:
             display_filtered_transactions(phrase, tx_type, date_from, date_to, min_amt, "tx_date")
             return True
         case "6":
-            print("\n--- RAPORTY ANALITYCZNE (SQL JOIN / GROUP BY / HAVING) ---")
+            print("\n--- RAPORTY ANALITYCZNE ---")
             min_bal_raw = input("Minimalne saldo konta PLN [Enter = 0]: ").strip()
             min_spent_raw = input("Minimalna suma wydatków w kategorii PLN [Enter = 0]: ").strip()
             min_bal = float(min_bal_raw) if min_bal_raw else 0.0
@@ -95,7 +95,7 @@ def handle_menu_choice(choice: str) -> bool:
             display_analytical_reports(min_balance=min_bal, min_spent=min_spent)
             return True
         case "7":
-            print("\n--- PRZELEW MIĘDZY RACHUNKAMI (TRANSAKCJA ACID) ---")
+            print("\n--- PRZELEW MIĘDZY RACHUNKAMI ---")
             print("1. Utwórz dodatkowy rachunek (np. Konto Oszczędnościowe)")
             print("2. Wykonaj przelew między istniejącymi rachunkami")
             sub = input("Wybierz [1-2]: ").strip()
@@ -116,8 +116,8 @@ def handle_menu_choice(choice: str) -> bool:
                     print(f"\n[ROLLBACK TRANSAKCJI] Przelew odrzucony: {e}")
             return True
         case "8":
-            print("\n--- MONITOR BUDŻETU W TLE (WĄTEK ROBOCZY) ---")
-            print("1. Podgląd stanu monitora (migawka chroniona Lock)")
+            print("\n--- MONITOR BUDŻETU W TLE ---")
+            print("1. Podgląd stanu monitora")
             print("2. Zaplanuj płatność cykliczną do wykonania w tle")
             sub = input("Wybierz [1-2]: ").strip()
             if sub == "1":
@@ -203,11 +203,11 @@ def print_menu() -> None:
     print("2. Dodaj Wydatek")
     print("3. Dodaj Przychód")
     print("4. Eksportuj rejestr do CSV")
-    print("5. Szukaj transakcji (Filtr SQL + Sortowanie)")
-    print("6. Raporty analityczne (JOIN / GROUP BY / HAVING)")
-    print("7. Rachunki i Przelew między kontami (ACID)")
-    print("8. Monitor budżetu i płatności cykliczne (Wątek tła)")
-    print("9. Potok płatności cyklicznych (Producent-Konsument)")
+    print("5. Szukaj transakcji")
+    print("6. Raporty analityczne")
+    print("7. Rachunki i Przelew między kontami")
+    print("8. Monitor budżetu i płatności cykliczne")
+    print("9. Potok płatności cyklicznych")
     print("10. Wyjście z programu")
     print("-" * 56)
 
