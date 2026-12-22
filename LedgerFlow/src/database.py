@@ -36,9 +36,13 @@ CREATE TABLE IF NOT EXISTS transactions (
 );
 """
 
+DDL_INDEXES: tuple[str, ...] = (
+    "CREATE INDEX IF NOT EXISTS idx_transactions_account_id ON transactions(account_id);",
+    "CREATE INDEX IF NOT EXISTS idx_transactions_category ON transactions(category);",
+)
+
 
 def get_connection(db_path: str | Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
-    """Fabryka połączeń konfigurująca integralność kluczy obcych i format wyników."""
     db_target = str(db_path)
     if db_target != ":memory:":
         Path(db_target).parent.mkdir(parents=True, exist_ok=True)
@@ -50,8 +54,6 @@ def get_connection(db_path: str | Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
 
 
 class LedgerRepository:
-    """Repozytorium hermetyzujące operacje SQL dla agregatu Konto -> Transakcje (1:N)."""
-
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
         self.init_schema()
@@ -60,6 +62,8 @@ class LedgerRepository:
         with self._conn:
             self._conn.execute(DDL_ACCOUNTS)
             self._conn.execute(DDL_TRANSACTIONS)
+            for ddl_index in DDL_INDEXES:
+                self._conn.execute(ddl_index)
 
     def _extract_tx_params(self, account_id: int, tx: Transaction) -> tuple:
         operator_fee = tx.operator_fee if isinstance(tx, ExpenseTransaction) else 0.0
@@ -98,7 +102,6 @@ class LedgerRepository:
         raise ValueError(f"Nieznany typ transakcji w bazie SQLite: {data['tx_type']!r}")
 
     def create_account(self, account_name: str, initial_balance_pln: float = 0.0) -> int:
-        """Tworzy nowy rachunek w tabeli accounts i zwraca jego account_id."""
         with self._conn:
             cur = self._conn.execute(
                 "INSERT INTO accounts (account_name, initial_balance_pln) VALUES (?, ?);",
@@ -107,7 +110,6 @@ class LedgerRepository:
             return int(cur.lastrowid)
 
     def save_account_with_transactions(self, manager: LedgerManager) -> int:
-        """Transakcyjny zapis konta nadrzędnego wraz z kolekcją jego transakcji."""
         with self._conn:
             cur = self._conn.execute(
                 "INSERT INTO accounts (account_name, initial_balance_pln) VALUES (?, ?);",
@@ -129,7 +131,6 @@ class LedgerRepository:
         return account_id
 
     def add_transaction(self, account_id: int, tx: Transaction) -> int:
-        """Dodaje pojedynczą transakcję do wskazanego konta i aktualizuje jej tx_id."""
         with self._conn:
             cur = self._conn.execute(
                 """
@@ -145,7 +146,6 @@ class LedgerRepository:
             return new_id
 
     def get_account(self, account_id: int) -> LedgerManager | None:
-        """Odczytuje konto oraz powiązane z nim transakcje i buduje obiekt LedgerManager."""
         acc_row = self._conn.execute(
             "SELECT account_id, account_name, initial_balance_pln FROM accounts WHERE account_id = ?;",
             (account_id,),
@@ -179,7 +179,6 @@ class LedgerRepository:
         return int(row["account_id"]) if row is not None else None
 
     def delete_account(self, account_id: int) -> bool:
-        """Usuwa konto nadrzędne (ON DELETE CASCADE usuwa powiązane transakcje)."""
         with self._conn:
             cur = self._conn.execute(
                 "DELETE FROM accounts WHERE account_id = ?;",
@@ -206,10 +205,6 @@ class LedgerRepository:
         sort_by: str = "tx_date",
         sort_dir: str = "DESC",
     ) -> list[dict[str, Any]]:
-        """
-        Wielokryterialne wyszukiwanie transakcji z 100% parametryzacją (:klucz)
-        oraz walidacją sortowania białą listą (ochrona przed SQL Injection).
-        """
         sort_dir_clean = sort_dir.strip().upper()
         if sort_by not in ALLOWED_SORT_COLS:
             raise ValueError(f"Niedozwolona kolumna sortowania: {sort_by}")
@@ -261,10 +256,6 @@ class LedgerRepository:
         return [dict(r) for r in rows]
 
     def get_accounts_balance_report(self, min_balance: float = 0.0) -> list[dict[str, Any]]:
-        """
-        Analityka JOIN #1: Bilans każdego konta łączący initial_balance_pln
-        z sumą przychodów i wydatków (LEFT JOIN + CASE WHEN + COALESCE + GROUP BY + HAVING).
-        """
         sql = """
             SELECT
                 a.account_id,
@@ -331,11 +322,6 @@ class LedgerRepository:
         category: str = "Przelew wewnętrzny",
         tx_date: str | None = None,
     ) -> tuple[int, int]:
-        """
-        Atomowy przelew między dwoma rachunkami (zapis wydatku i przychodu w jednej transakcji ACID).
-        Błąd na dowolnym etapie (np. brak konta docelowego -> IntegrityError lub brak środków -> ValueError)
-        wyzwala automatyczny ROLLBACK.
-        """
         if amount_pln <= 0.0:
             raise ValueError("Kwota przelewu musi być większa od zera.")
         if from_account_id == to_account_id:
@@ -399,3 +385,11 @@ class LedgerRepository:
             in_tx_id = int(cur_in.lastrowid)
 
         return out_tx_id, in_tx_id
+
+    def explain_query_plan(
+        self,
+        sql: str,
+        params: tuple[Any, ...] | dict[str, Any] = (),
+    ) -> list[str]:
+        rows = self._conn.execute(f"EXPLAIN QUERY PLAN {sql}", params).fetchall()
+        return [str(row[-1]) for row in rows]
