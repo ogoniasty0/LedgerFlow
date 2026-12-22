@@ -10,7 +10,7 @@
 ---
 
 ## 1. Cel i Zakres Inżynierski Zadania
-Testy jednostkowe, optymalizacja, cProfile
+Testy jednostkowe, optymalizacja kodu, cProfile
 ---
 
 ## 2. Architektura Rozwiązania i Struktura Modułów
@@ -22,25 +22,30 @@ Testy jednostkowe, optymalizacja, cProfile
 * `src/manager.py` – Logika zarządzania kontem
 * `src/migrate.py` – Skrypt migracyjny
 * `src/models.py` – Klasy domenowe
+* `src/pipeline.py` - Plik obslugujacy potok
 * `src/storage.py` – Zapis transakcji, eksport do CSV
-* `src/test-database.py` – Automatyczne testy wykonanych zmian
-
+* `tests/test-database.py` – Automatyczne testy wykonanych zmian
+* `tests/conftest.py` - Plik uruchamiający testy
+* `tests/test_ledgerflow.py` - Zestaw testów dzialania programu
+* `tests/test_pipeline.py` - Zestaw testów potoku
+* `tests/worker.py` - Zestaw testów wątków
 ---
 
 ## 3. Kluczowy Fragment Kodu i Uzasadnienie Inżynierskie
 *(Wybrany, najważniejszy lub najciekawszy fragment kodu źródłowego zrealizowany w tym etapie – maksymalnie 15–25 linii).*
-
-```python
-def record_rejected_full(self, source_name: str, payment: dict[str, Any]) -> None:
-        with self._lock:
-            self._rejected_full_count += 1
-        self._push_alert(
-            f"[KOLEJKA PEŁNA] Producent '{source_name}' odrzucił płatność '{payment.get('category', '?')}'."
-        )
+```
+def measure_ms(func: Callable[..., Any], *args: Any, repeats: int = 5) -> float:
+    samples: list[float] = []
+    for _ in range(repeats):
+        start = time.perf_counter()
+        func(*args)
+        elapsed = time.perf_counter() - start
+        samples.append(elapsed * 1000.0)
+    return statistics.median(samples)
 ```
 
 **Uzasadnienie wyboru:**  
-Odrzucenie platnosci w przypadku pelnej kolejki
+Fragment kodu liczacy milisekundy dzialania funkcji.
 
 ---
 
@@ -48,14 +53,19 @@ Odrzucenie platnosci w przypadku pelnej kolejki
 *(Dowód działania programu w konsoli. Należy przedstawić przynajmniej dwa scenariusze).*
 
 ### Scenariusz A: Ścieżka poprawna (Happy Path)
-* **Dane wejściowe:** uruchomione 2 harmonogramy producentów
+* **Dane wejściowe:** uruchomione testy benchmark
 * **Oczekiwany i uzyskany wynik:**
-```Zakończono pakiet: wyprodukowano=5, zapisano w SQLite=4, błędy=1.
+```
+[1] PYTHON O(n^2) vs O(n) — bilanse roczne i sumy kategorii
+  Przed (pętle zagnieżdżone / list): 235.55 ms
+  Po    (jednoprzebiegowy dict)    : 8.37 ms
+  Przyspieszenie                   : 28.16x
 ```
 
 ### Scenariusz B: Obsługa błędów i wartości brzegowych
-* **Dane wejściowe (błędne):** nieistniejące id konta 
+* **Dane wejściowe (błędne):**zlecenie płatności z nieistniejącym account_id (np. {"account_id": 9999, "category": "Widmo", "amount_pln": 20.0, "tx_date": "2026-12-15"})
 * **Reakcja programu:**
+[BŁĄD POTOKU] Odrzucono płatność {'account_id': 9999, 'category': 'Widmo', 'amount_pln': 20.0, 'tx_date': '2026-12-15'}: Nieznane konto docelowe o ID 9999.
 
 
 ---
@@ -63,14 +73,14 @@ Odrzucenie platnosci w przypadku pelnej kolejki
 ## 5. Podział Pracy w Zespole
 *(Precyzyjne i uczciwe rozliczenie wkładu obu członków zespołu – weryfikowane z historią commitów `git log`).*
 * **[Oskar Ogonek]:**
-  * Odpowiedzialność za moduły: `src/...`
-  * Zaimplementowane funkcjonalności: [...]
+  * Odpowiedzialność za moduły: `tests/conftest.py`
+  * Zaimplementowane funkcjonalności: [testy w pytest]
   * Liczba wykonanych commitów: 1
 * **[Bartosz Rączka]:**
-  * Odpowiedzialność za moduły: `src/...`
-  * Zaimplementowane funkcjonalności: [...]
+  * Odpowiedzialność za moduły: `tests/test_ledgerflow`
+  * Zaimplementowane funkcjonalności: [testy zgodnosci salda]
   * Liczba wykonanych commitów: [1]
 * **[Karol Zegartowski]:**
-  * Odpowiedzialność za moduły: `src/...`
-  * Zaimplementowane funkcjonalności: [1]
+  * Odpowiedzialność za moduły: `src/test_performance.py`
+  * Zaimplementowane funkcjonalności: [dodanie testow optymalizacji]
   * Liczba wykonanych commitów: 1

@@ -11,7 +11,10 @@ from worker import BudgetMonitorWorker
         (1000.0, [("expense", 200.0, 5.0), ("expense", 94.5, 0.5)], 700.0),
         (500.0, [("income", 1000.0, 19.0), ("expense", 310.0, 0.0)], 1000.0),
     ],
-    ids=["two_expenses_with_fees", "income_with_tax_and_expense"],
+    ids=[
+        "two_expenses_with_fees",
+        "income_with_tax_and_expense",
+    ],
 )
 def test_calculate_total_balance_series(
     initial_balance: float,
